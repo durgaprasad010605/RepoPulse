@@ -1,0 +1,10 @@
+node_modules
+dist
+.env*
+!.env.example
+.vercel
+*.log
+
+/login.png
+/mobile.png
+/overview.png
