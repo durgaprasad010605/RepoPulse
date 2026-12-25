@@ -22,15 +22,17 @@ export const Link = ({ url, children }) =>
     <span>{children}</span>
   );
 export function Logs({ logs, teams }) {
+  const [visible, show] = useState(50);
+  const names = new Map(teams.map((t) => [t.id, t.team_name]));
   return (
     <section className="panel">
       <h3>Synchronization history</h3>
       <div className="scroll">
         {logs.length ? (
-          logs.map((l) => (
+          logs.slice(0, visible).map((l) => (
             <div className="entry" key={l.id}>
               <div>
-                {teams.find((t) => t.id === l.team_id)?.team_name} ·{" "}
+                {names.get(l.team_id)} ·{" "}
                 <span className={l.status}>{l.status}</span>
                 <p>
                   {date(l.synced_at)} {l.error_message}
@@ -41,15 +43,19 @@ export function Logs({ logs, teams }) {
         ) : (
           <p>No refreshes recorded.</p>
         )}
+        {logs.length > visible && (
+          <button onClick={() => show(visible + 50)}>Show more</button>
+        )}
       </div>
     </section>
   );
 }
-export function Records({ teams, view, query }) {
+export const Records = React.memo(function Records({ teams, view, query }) {
   const [team, pick] = useState(""),
     [user, choose] = useState(""),
     [when, set] = useState(""),
-    [state,filter]=useState(view==="Issues"?"open":""),[limit, more] = useState(50);
+    [state, filter] = useState(view === "Issues" ? "open" : ""),
+    [limit, more] = useState(50);
   const key = {
     "Commit History": "commits",
     Commits: "commits",
@@ -58,22 +64,26 @@ export function Records({ teams, view, query }) {
     Issues: "issues",
     Branches: "branches",
   }[view];
-  const list = teams
-    .filter((t) => !team || team === t.id)
-    .flatMap((t) =>
-      (t.cache?.[key] || []).map((x) => ({ ...x, team: t.team_name })),
-    );
-  const users = [
-    ...new Set(list.map((x) => x.user || x.author).filter(Boolean)),
-  ];
+  const { list, users } = React.useMemo(() => {
+    const list = teams
+      .filter((t) => !team || team === t.id)
+      .flatMap((t) =>
+        (t.cache?.[key] || []).map((x) => ({ ...x, team: t.team_name })),
+      );
+    const users = [
+      ...new Set(list.map((x) => x.user || x.author).filter(Boolean)),
+    ];
+    return { list, users };
+  }, [teams, team, key]);
   let rows = list
     .filter(
       (x) =>
-        (!state || x.status===state) && (!user || user === (x.user || x.author)) &&
+        (!state || x.status === state) &&
+        (!user || user === (x.user || x.author)) &&
         (!when || (x.date && day(x.date) === when)) &&
-        Object.values(x).join(" ").toLowerCase().includes(query),
+        (!query || Object.values(x).join(" ").toLowerCase().includes(query)),
     )
-    .sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+    .sort((a, b) => (b.date || "").localeCompare(a.date || ""));
   const people = key === "contributors",
     branches = key === "branches";
   if (people) {
@@ -98,8 +108,18 @@ export function Records({ teams, view, query }) {
   return (
     <>
       <div className="flex gap-3 flex-wrap">
-        {key==="issues"&&<select aria-label="Issue state" value={state} onChange={e=>filter(e.target.value)}><option value="open">Open issues</option><option value="closed">Closed issues</option><option value="">All issues</option></select>}
-{teams.length > 1 && (
+        {key === "issues" && (
+          <select
+            aria-label="Issue state"
+            value={state}
+            onChange={(e) => filter(e.target.value)}
+          >
+            <option value="open">Open issues</option>
+            <option value="closed">Closed issues</option>
+            <option value="">All issues</option>
+          </select>
+        )}
+        {teams.length > 1 && (
           <select
             aria-label="Filter team"
             value={team}
@@ -168,7 +188,8 @@ export function Records({ teams, view, query }) {
             <div>
               {people ? (
                 <>
-                  {x.name} <User name={x.user} /> {x.id&&<code>#{x.id}</code>} · {x.count} contributions
+                  {x.name} <User name={x.user} /> {x.id && <code>#{x.id}</code>}{" "}
+                  · {x.count} contributions
                   <p>{x.team}</p>
                   {x.last && (
                     <small>
@@ -219,4 +240,4 @@ export function Records({ teams, view, query }) {
       </section>
     </>
   );
-}
+});

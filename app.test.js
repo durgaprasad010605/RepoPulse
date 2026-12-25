@@ -77,3 +77,30 @@ update teams set lease_until=now();select finish_sync(id,lease_until,null,'Unava
     await db.close();
   }
 });
+
+test("collaborators use GitHub identity and never inherit contributor status", async () => {
+  const actor = { login: "dev", id: 123, role_name: "write" };
+  let allowed = true;
+  const request = async (url) => {
+    if (url.includes("/collaborators?"))
+      return allowed
+        ? Response.json([actor])
+        : new Response(null, { status: 403 });
+    if (url.includes("/contributors?"))
+      return Response.json([{ login: "other", id: 456, contributions: 1 }]);
+    if (url.endsWith("/users/dev"))
+      return Response.json({ id: 123, name: "Dev Name" });
+    if (url.endsWith("/users/other"))
+      return Response.json({ id: 456, name: null });
+    return Response.json([]);
+  };
+  const cache = await repository("owner/repo", "test", request);
+  assert.equal(cache.collaborators[0].name, "Dev Name");
+  assert.equal(cache.collaborators[0].id, 123);
+  assert.equal(cache.collaborators[0].user, "dev");
+  allowed = false;
+  const fallback = await repository("owner/repo", "test", request);
+  assert.equal(fallback.collaborators, null);
+  assert.match(fallback.accessNote, /permissions/);
+  assert.equal(fallback.contributors[0].id, 456);
+});

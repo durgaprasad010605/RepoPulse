@@ -14,11 +14,14 @@ export const valid = (x) =>
 export function activity(t) {
   const c = t.cache;
   if (!c) return { status: "Pending" };
-  const recent = c.commits.filter(
-    (x) =>
-      Date.now() - Date.parse(x.date) < 86400000 &&
-      Date.parse(x.date) <= Date.now(),
-  );
+  const now = Date.now();
+  const recent = [];
+  // Sync stores commits newest first.
+  for (const commit of c.commits) {
+    const age = now - Date.parse(commit.date);
+    if (age >= 86400000) break;
+    if (age >= 0) recent.push(commit);
+  }
   const hours = new Set(recent.map((x) => x.date.slice(0, 13))).size;
   return {
     status: recent.length ? "Active" : "Inactive",
@@ -58,4 +61,12 @@ export const summary = (t) => ({
   ...t.cache?.stats,
   ...activity(t),
 });
-export const roster=t=>({team:t.team_name,owner:t.github_owner,url:t.repository_url,collaborators:t.cache?.collaborators?.map(p=>p.name||p.user),github_logins:t.cache?.collaborators?.map(p=>p.user),github_ids:t.cache?.collaborators?.map(p=>p.id),access_note:t.cache?.accessNote})
+export const roster = (t) => ({
+  team: t.team_name,
+  owner: t.github_owner,
+  url: t.repository_url,
+  collaborators: t.cache?.collaborators?.map((p) => p.name || p.user),
+  github_logins: t.cache?.collaborators?.map((p) => p.user),
+  github_ids: t.cache?.collaborators?.map((p) => p.id),
+  access_note: t.cache?.accessNote,
+});

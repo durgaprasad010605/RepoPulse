@@ -6,7 +6,7 @@ import {
   Matrix4,
   Euler,
 } from "three";
-import gsap from "gsap";
+import { canvasMotion } from "./canvasMotion";
 import {
   GitBranch,
   GitPullRequest,
@@ -22,19 +22,19 @@ export default function Scene({ teams = [] }) {
       camera = new PerspectiveCamera(40, 1, 0.1, 100);
     camera.position.z = 5;
     camera.updateMatrixWorld();
-    const geom = new IcosahedronGeometry(1, 6),
+    const geom = new IcosahedronGeometry(1, 3),
       positions = geom.attributes.position;
     const vertices = Array.from({ length: positions.count }, (_, i) =>
       new Vector3().fromBufferAttribute(positions, i),
     );
-    const dots = Array.from({ length: 3900 }, (_, i) =>
+    const dots = Array.from({ length: 1100 }, (_, i) =>
       new Vector3().setFromSphericalCoords(
         1,
-        Math.acos(1 - (2 * i) / 3900),
+        Math.acos(1 - (2 * i) / 1100),
         i * 2.39996,
       ),
     );
-    const stars = Array.from({ length: 230 }, () => [
+    const stars = Array.from({ length: 80 }, () => [
       Math.random() * 700 - 350,
       Math.random() * 520 - 260,
       Math.random(),
@@ -54,32 +54,16 @@ export default function Scene({ teams = [] }) {
         i * 2.4,
       ),
     }));
-    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let pose = { x: 0, y: 0 },
-      last = -100,
-      frame,
-      hit = [];
-    function move(e) {
-      const box = canvas.getBoundingClientRect(),
-        x = (e.clientX - box.left) / box.width - 0.5,
-        y = (e.clientY - box.top) / box.height - 0.5;
-      if (!reduced)
-        gsap.to(pose, {
-          x: y * 0.6,
-          y: x * 0.8,
-          duration: 0.7,
-          overwrite: true,
-        });
+    let hit = [];
+    function move(x, y) {
       canvas.title =
         hit.find(([a, b]) => Math.hypot(a - x * 700, b - y * 520) < 18)?.[2] ||
         "";
     }
-    function draw(ms) {
-      if (!reduced) frame = requestAnimationFrame(draw);
-      if (ms - last < (canvas.clientWidth < 400 ? 50 : 33)) return;
-      last = ms;
-      const t = ms / 1000;
-      c.setTransform(2, 0, 0, 2, 700, 520);
+    const point = new Vector3();
+    function draw(pose, scale) {
+      const t = pose.reveal * 3 + pose.x;
+      c.setTransform(scale, 0, 0, scale, 350 * scale, 260 * scale);
       c.clearRect(-350, -260, 700, 520);
       const matrix = new Matrix4().multiplyMatrices(
         camera.projectionMatrix,
@@ -89,11 +73,11 @@ export default function Scene({ teams = [] }) {
         .clone()
         .multiply(
           new Matrix4().makeRotationFromEuler(
-            new Euler(0.24 + pose.x, t * 0.072 + pose.y, 0.22),
+            new Euler(0.24 + pose.y * 0.6, t * 0.072 + pose.x * 0.8, 0.22),
           ),
         );
       const project = (v, m = spin) => {
-        const p = v.clone().applyMatrix4(m);
+        const p = point.copy(v).applyMatrix4(m);
         return [p.x * 305, -p.y * 305, p.z];
       };
       function dot(x, y, r, color, glow = 0) {
@@ -154,7 +138,7 @@ export default function Scene({ teams = [] }) {
       hit = [];
       c.lineWidth = 1.3;
       c.shadowColor = "#52bcff";
-      c.shadowBlur = 10;
+      c.shadowBlur = 0;
       c.beginPath();
       nodes.forEach(({ v }, i) => {
         const [x, y] = project(v),
@@ -171,7 +155,13 @@ export default function Scene({ teams = [] }) {
           r = team
             ? 4 + Math.min(9, Math.log1p(team.cache?.stats.commits || 0))
             : 4;
-        dot(x, y, r + 2, i % 3 ? "#428eff" : "#a06eff", 26);
+        dot(
+          x,
+          y,
+          r + 2,
+          i % 3 ? "#428eff" : "#a06eff",
+          teams.length > 15 ? 0 : 12,
+        );
         dot(x, y, r - 1, "white", 9);
         if (team)
           hit.push([
@@ -184,11 +174,9 @@ export default function Scene({ teams = [] }) {
           ]);
       });
     }
-    draw(0);
-    canvas.onpointermove = move;
+    const stop = canvasMotion(canvas, 700, 520, draw, move);
     return () => {
-      cancelAnimationFrame(frame);
-      gsap.killTweensOf(pose);
+      stop();
       geom.dispose();
     };
   }, [teams]);

@@ -1,16 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import {
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  AreaChart,
-  Area,
-  XAxis,
-  YAxis,
-  Tooltip,
-  CartesianGrid,
-} from "recharts";
-import { motion, useReducedMotion, animate } from "framer-motion";
+import { motion, useInView, useReducedMotion, animate } from "framer-motion";
 import {
   Users,
   BookMarked,
@@ -28,41 +17,21 @@ import {
   GitPullRequestClosed,
 } from "lucide-react";
 import { activity, day } from "./model";
-export function Chart({ title, rows, line = false }) {
-  line = line && rows.length > 1;
-  const ChartType = line ? AreaChart : BarChart,
-    Series = line ? Area : Bar;
-  const reduced = useReducedMotion();
+const LazyChart = React.lazy(() => import("./Chart"));
+export function Chart(props) {
+  const ref = useRef(null);
+  const visible = useInView(ref, { once: true, margin: "220px 0px" });
   return (
-    <section className="panel">
-      <h3>{title}</h3>
-      {rows.length ? (
-        <ResponsiveContainer width="100%" height={210}>
-          <ChartType data={rows} margin={{ top: 24, right: 12 }}>
-            <CartesianGrid vertical={false} stroke="#ffffff10" />
-            <XAxis dataKey="name" fontSize={11} stroke="#92a2c4" />
-            <YAxis width={35} allowDecimals={false} stroke="#92a2c4" />
-            <Tooltip
-              contentStyle={{ background: "#111932", borderRadius: 12 }}
-              cursor={{ fill: "#ffffff09" }}
-            />
-            <Series
-              dataKey="value"
-              name={title}
-              stroke="#68cbff"
-              fill={line ? "#506aff55" : "#687aff"}
-              radius={6}
-              maxBarSize={42}
-              isAnimationActive={!reduced}
-            />
-          </ChartType>
-        </ResponsiveContainer>
-      ) : (
-        <p className="py-8">
-          No observations yet. Refresh a repository to capture data.
-        </p>
+    <div
+      ref={ref}
+      style={{ minHeight: props.rows.length ? 270 : 130, minWidth: 0 }}
+    >
+      {visible && (
+        <React.Suspense fallback={<p>Loading chart…</p>}>
+          <LazyChart {...props} />
+        </React.Suspense>
       )}
-    </section>
+    </div>
   );
 }
 function Count({ value }) {
@@ -102,7 +71,7 @@ export function Stats({ teams, detail }) {
   const values = {
     ...(!detail
       ? {
-          "Registered teams": teams.length,
+          "Monitored teams": teams.length,
           Repositories: teams.length,
           "Active teams": active,
           "Inactive teams": synced.length - active,
@@ -149,7 +118,7 @@ export function Stats({ teams, detail }) {
     </>
   );
 }
-export function Analytics({ teams, snapshots }) {
+export const Analytics = React.memo(function Analytics({ teams, snapshots }) {
   const synced = teams.filter((t) => t.cache);
   const grouped = (keys) =>
     Object.entries(Object.groupBy(keys, (k) => k))
@@ -217,4 +186,4 @@ export function Analytics({ teams, snapshots }) {
       </p>
     </>
   );
-}
+});

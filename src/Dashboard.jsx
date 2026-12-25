@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo, useDeferredValue } from "react";
 import {
   LayoutDashboard,
   Users,
@@ -7,7 +7,6 @@ import {
   Contact,
   GitPullRequest,
   CircleDot,
-
   Settings,
   LogOut,
   Menu,
@@ -19,7 +18,7 @@ import {
   Trash,
   Download,
 } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 import { Logo } from "./main";
 import { db, read } from "./db";
 import { activity, date, summary, roster, csv } from "./model";
@@ -27,7 +26,7 @@ import Scene from "./Scene";
 import Editor from "./Editor";
 import { Stats, Analytics } from "./Analytics";
 import { Logs, Records, User, Link } from "./Records";
-import {People,Watch} from "./Watch"
+import { People, Watch } from "./Watch";
 const pages = {
   Overview: LayoutDashboard,
   "All Teams": Users,
@@ -44,9 +43,14 @@ function report(t, snapshots, logs) {
     { record: "Team", ...roster(t), ...summary(t), ...t.cache?.repo },
     ...snapshots.map((x) => ({ record: "Snapshot", ...x })),
     ...logs.map((x) => ({ record: "Sync", ...x })),
-    ...["collaborators","commits", "contributors", "pulls", "issues", "branches"].flatMap((k) =>
-      (t.cache?.[k] || []).map((x) => ({ record: k, ...x })),
-    ),
+    ...[
+      "collaborators",
+      "commits",
+      "contributors",
+      "pulls",
+      "issues",
+      "branches",
+    ].flatMap((k) => (t.cache?.[k] || []).map((x) => ({ record: k, ...x }))),
   ]);
 }
 export default function Dashboard({ session }) {
@@ -109,16 +113,33 @@ export default function Dashboard({ session }) {
     select("");
   };
   const open = (t) => go("All Teams", t);
-  const query = search.trim().toLowerCase();
-  const matches = teams.filter(
-    (t) =>
-      JSON.stringify(roster(t)).toLowerCase().includes(query) &&
-      (!filter || activity(t).status === filter),
-  );
-  const filtered = (arr) =>
-    arr.filter((x) =>
-      current ? x.team_id === id : matches.some((t) => t.id === x.team_id),
+  const query = useDeferredValue(search.trim().toLowerCase());
+  const matches = useMemo(() => {
+    if (current) return [current];
+    if (!query && !filter) return teams;
+    return teams.filter(
+      (t) =>
+        (!query || JSON.stringify(roster(t)).toLowerCase().includes(query)) &&
+        (!filter || activity(t).status === filter),
     );
+  }, [current, teams, query, filter]);
+  const ids = useMemo(() => new Set(matches.map((t) => t.id)), [matches]);
+  const relevantLogs = useMemo(
+    () => (matches === teams ? logs : logs.filter((l) => ids.has(l.team_id))),
+    [teams, matches, logs, ids],
+  );
+  const relevantSnapshots = useMemo(
+    () =>
+      matches === teams
+        ? snapshots
+        : snapshots.filter((s) => ids.has(s.team_id)),
+    [teams, matches, snapshots, ids],
+  );
+  const latestLogs = useMemo(() => {
+    const index = new Map();
+    for (const l of logs) if (!index.has(l.team_id)) index.set(l.team_id, l);
+    return index;
+  }, [logs]);
   async function refresh(list) {
     wait(list.length === 1 ? list[0].id : "all");
     warn("");
@@ -163,10 +184,18 @@ export default function Dashboard({ session }) {
           <RefreshCw className={busy === t.id ? "animate-spin" : ""} />
           Refresh repository
         </button>
-        <button aria-label="Edit team" onClick={() => edit(t)}>
+        <button
+          disabled={!!busy}
+          aria-label="Edit project"
+          onClick={() => edit(t)}
+        >
           <Pencil />
         </button>
-        <button aria-label="Delete team" onClick={() => remove(t)}>
+        <button
+          disabled={!!busy}
+          aria-label="Delete project"
+          onClick={() => remove(t)}
+        >
           <Trash />
         </button>
       </div>
@@ -209,9 +238,9 @@ export default function Dashboard({ session }) {
     "Analytics",
   ];
   const view = tabs.find((k) => k.replaceAll(" ", "") === tab) || "Overview";
-  const history = <Logs teams={teams} logs={filtered(logs)} />;
+  const history = <Logs teams={teams} logs={relevantLogs} />;
   const status = (t) => {
-    const latest = logs.find((l) => l.team_id === t.id);
+    const latest = latestLogs.get(t.id);
     return (
       <>
         <p>
@@ -316,194 +345,209 @@ export default function Dashboard({ session }) {
             {message} ×
           </button>
         )}
-        <AnimatePresence mode="wait">
-          <motion.main
-            key={route}
-            initial={{ opacity: 0, y: 7 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.16 }}
-          >
-            {loading ? (
-              <div className="skeleton">Loading teams…</div>
-            ) : current ? (
-              <>
-                <div className="row">
-                  <button onClick={() => go("All Teams")}>← All teams</button>
-                  {actions(current)}
+
+        <motion.main
+          key={route}
+          initial={{ opacity: 0, y: 7 }}
+          animate={{ opacity: 1, y: 0 }}
+
+          transition={{ duration: 0.12 }}
+        >
+          {loading ? (
+            <div className="skeleton">Loading teams…</div>
+          ) : current ? (
+            <>
+              <div className="row">
+                <button onClick={() => go("All Teams")}>← All teams</button>
+                {actions(current)}
+                <button
+                  onClick={() =>
+                    report(current, relevantSnapshots, relevantLogs)
+                  }
+                >
+                  <Download />
+                  Team report
+                </button>
+              </div>
+              <div className="panel">
+                <h2>
+                  <Link url={current.repository_url}>
+                    {current.github_owner}/{current.github_repo}
+                  </Link>
+                </h2>
+                <p>
+                  Project owner · <User name={current.github_owner} />
+                </p>
+                {status(current)}
+              </div>
+              <div className="tools">
+                {tabs.map((k) => (
                   <button
-                    onClick={() =>
-                      report(current, filtered(snapshots), filtered(logs))
-                    }
+                    key={k}
+                    className={view === k ? "primary" : ""}
+                    onClick={() => go("All Teams", current, k)}
                   >
-                    <Download />
-                    Team report
+                    {k}
                   </button>
-                </div>
-                <div className="panel">
+                ))}
+              </div>
+              {view === "Overview" ? (
+                <>
+                  <People team={current} />
+                  {repo && (
+                    <section className="panel">
+                      <h3>
+                        {repo.name} · {repo.visibility}
+                      </h3>
+                      <p>{repo.description}</p>
+                      <p>
+                        {repo.language} · Default branch {repo.branch}
+                      </p>
+                      <p>
+                        Created {date(repo.created)} · Updated{" "}
+                        {date(repo.updated)} · Last commit{" "}
+                        {date(current.cache.stats.last)}
+                      </p>
+                    </section>
+                  )}
+                  <Stats teams={matches} detail />
+                  {history}
+                </>
+              ) : view === "Analytics" ? (
+                <Analytics teams={matches} snapshots={relevantSnapshots} />
+              ) : (
+                <Records teams={matches} view={view} query={query} />
+              )}
+            </>
+          ) : overview || all ? (
+            <>
+              <div className="row">
+                {overview ? (
+                  <h1>
+                    Project <em>watch</em>
+                  </h1>
+                ) : (
+                  exports
+                )}
+                {add}
+              </div>
+              {overview && (
+                <Watch
+                  teams={matches}
+                  latestLogs={latestLogs}
+                  go={go}
+                  open={open}
+                />
+              )}
+              <div className="row">
+                <h3>Monitored repositories</h3>
+                <select
+                  aria-label="Filter activity"
+                  value={filter}
+                  onChange={(e) => select(e.target.value)}
+                >
+                  <option value="">All activity</option>
+                  {["Active", "Inactive", "Pending"].map((k) => (
+                    <option key={k}>{k}</option>
+                  ))}
+                </select>
+              </div>
+              {!matches.length && (
+                <section className="panel">
                   <h2>
-                    <Link url={current.repository_url}>
-                      {current.github_owner}/{current.github_repo}
-                    </Link>
+                    {teams.length
+                      ? "No matching teams"
+                      : "Add your first project"}
                   </h2>
-                  <p>Project owner · <User name={current.github_owner}/></p>
-                  {status(current)}
-                </div>
-                <div className="tools">
-                  {tabs.map((k) => (
+                  <p>Enter a team name and a GitHub project link.</p>
+                </section>
+              )}
+              {matches.map((t) => (
+                <section className="panel row lift" key={t.id}>
+                  <div>
+                    <button className="link" onClick={() => open(t)}>
+                      <h2>{t.team_name}</h2> · {activity(t).status}
+                    </button>
+                    <p>
+                      {t.github_owner}/{t.github_repo}
+                    </p>
                     <button
-                      key={k}
-                      className={view === k ? "primary" : ""}
-                      onClick={() => go("All Teams", current, k)}
+                      className="link"
+                      onClick={() => go("All Teams", t, "Issues")}
                     >
-                      {k}
+                      {t.cache
+                        ? t.cache.stats.openIssues + " open issues"
+                        : "Issues pending"}{" "}
+                      ↗
+                    </button>
+                    {status(t)}
+                  </div>
+                  {actions(t)}
+                </section>
+              ))}
+              {overview && (
+                <>
+                  <Stats teams={matches} />
+                  <Analytics teams={matches} snapshots={relevantSnapshots} />
+                  {exports}
+                </>
+              )}
+            </>
+          ) : page === "Settings" ? (
+            <>
+              <section className="panel">
+                <h2>Organizer</h2>
+                <p>{session.user.email}</p>
+                <p>
+                  Projects sync when added or relinked. Refresh manually after
+                  that. Private repositories require a server-side GitHub token
+                  with read access. Manage credentials in Vercel.
+                </p>
+              </section>
+              {exports}
+              {history}
+            </>
+          ) : page === "Repository Activity" ? (
+            <>
+              <section className="panel network">
+                <div>
+                  <h2>Repository network</h2>
+                  <p>
+                    Hover a node to inspect a team. Larger nodes indicate more
+                    commits.
+                  </p>
+                  {matches.map((t) => (
+                    <button
+                      key={t.id}
+                      className="link my-3"
+                      onClick={() => open(t)}
+                    >
+                      {t.team_name} · {t.cache?.stats.commits ?? "Pending"} ·{" "}
+                      {date(t.cache?.stats.last)}
                     </button>
                   ))}
                 </div>
-                {view === "Overview" ? (
-                  <>
-                    <People team={current}/>{repo && (
-                      <section className="panel">
-                        <h3>
-                          {repo.name} · {repo.visibility}
-                        </h3>
-                        <p>{repo.description}</p>
-                        <p>
-                          {repo.language} · Default branch {repo.branch}
-                        </p>
-                        <p>
-                          Created {date(repo.created)} · Updated{" "}
-                          {date(repo.updated)} · Last commit{" "}
-                          {date(current.cache.stats.last)}
-                        </p>
-                      </section>
-                    )}
-                    <Stats teams={[current]} detail />
-                    {history}
-                  </>
-                ) : view === "Analytics" ? (
-                  <Analytics
-                    teams={[current]}
-                    snapshots={filtered(snapshots)}
-                  />
-                ) : (
-                  <Records teams={[current]} view={view} query={query} />
-                )}
-              </>
-            ) : overview || all ? (
-              <>
-                <div className="row">
-                  {overview ? (
-                    <h1>
-                      Project <em>watch</em>
-                    </h1>
-                  ) : (
-                    exports
-                  )}
-                  {add}
-                </div>
-                {overview && <Watch teams={matches} logs={logs} go={go} open={open}/>}
-                <div className="row">
-                  <h3>Monitored repositories</h3>
-                  <select
-                    aria-label="Filter activity"
-                    value={filter}
-                    onChange={(e) => select(e.target.value)}
-                  >
-                    <option value="">All activity</option>
-                    {["Active", "Inactive", "Pending"].map((k) => (
-                      <option key={k}>{k}</option>
-                    ))}
-                  </select>
-                </div>
-                {!matches.length && (
-                  <section className="panel">
-                    <h2>
-                      {teams.length
-                        ? "No matching teams"
-                        : "Add your first project"}
-                    </h2>
-                    <p>
-                      Enter a team name and a GitHub project link.
-                    </p>
-                  </section>
-                )}
-                {(matches).map((t) => (
-                  <section className="panel row lift" key={t.id}>
-                    <div>
-                      <button className="link" onClick={() => open(t)}>
-                        <h2>{t.team_name}</h2> · {activity(t).status}
-                      </button>
-                      <p>
-                        {t.github_owner}/{t.github_repo}
-                      </p>
-                      <button className="link" onClick={()=>go("All Teams",t,"Issues")}>{t.cache?t.cache.stats.openIssues+" open issues":"Issues pending"} ↗</button>{status(t)}
-                    </div>
-                    {actions(t)}
-                  </section>
-                ))}
-                {overview && (
-                  <>
-                    <Stats teams={matches} />
-                    <Analytics
-                      teams={matches}
-                      snapshots={filtered(snapshots)}
-                    />
-                    {exports}
-                  </>
-                )}
-              </>
-            ) : page === "Settings" ? (
-              <>
-                <section className="panel">
-                  <h2>Organizer</h2>
-                  <p>{session.user.email}</p>
-                  <p>
-                    Manual refresh only. Private repositories require a
-                    server-side GitHub token with read access. Manage
-                    credentials in Vercel.
-                  </p>
-                </section>
-                {exports}
-                {history}
-              </>
-            ) : page === "Repository Activity" ? (
-              <>
-                <section className="panel network">
-                  <div>
-                    <h2>Repository network</h2>
-                    <p>
-                      Hover a node to inspect a team. Larger nodes indicate more
-                      commits.
-                    </p>
-                    {matches.map((t) => (
-                      <button
-                        key={t.id}
-                        className="link my-3"
-                        onClick={() => open(t)}
-                      >
-                        {t.team_name} · {t.cache?.stats.commits ?? "Pending"} ·{" "}
-                        {date(t.cache?.stats.last)}
-                      </button>
-                    ))}
-                  </div>
-                  {!!matches.length && <Scene teams={matches} />}
-                </section>
-                {history}
-                <Analytics teams={matches} snapshots={filtered(snapshots)} />
-              </>
-            ) : (
-              <Records teams={teams} view={page} query={query} />
-            )}
-          </motion.main>
-        </AnimatePresence>
+                {!!matches.length && <Scene teams={matches} />}
+              </section>
+              {history}
+              <Analytics teams={matches} snapshots={relevantSnapshots} />
+            </>
+          ) : (
+            <Records teams={teams} view={page} query={query} />
+          )}
+        </motion.main>
       </article>
       {editor && (
         <Editor
           team={editor}
           close={() => edit(null)}
-          done={async (saved,changed) => {
- edit(null);await reload();if(changed){open(saved);await refresh([saved])}
+          done={async (saved, changed) => {
+            edit(null);
+            if (changed) {
+              set((old) => [saved, ...old.filter((t) => t.id !== saved.id)]);
+              open(saved);
+              await refresh([saved]);
+            } else await reload();
           }}
         />
       )}

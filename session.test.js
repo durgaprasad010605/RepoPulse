@@ -1,6 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { organizerSession } from "./utils/supabase/middleware.js";
+import handler, { config } from "./netlify/functions/sync.mjs";
+
+test("Netlify routes sync and returns authentication errors as JSON", async () => {
+  assert.equal(config.path, "/api/sync");
+  const url = "https://example.netlify.app/api/sync";
+  assert.equal((await handler(new Request(url))).status, 405);
+  const response = await handler(new Request(url, { method: "POST" }));
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).error, "Sign in first");
+});
 
 test("cookie middleware refreshes expired sessions and checks organizer membership", async (t) => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = "https://localtest.supabase.co";
@@ -57,4 +67,14 @@ test("cookie middleware refreshes expired sessions and checks organizer membersh
     /sb-localtest-auth-token=.*Secure/i,
   );
   assert.match(headers.get("Cache-Control"), /no-store/);
+  const response = await handler(
+    new Request("https://example.netlify.app/api/sync", {
+      method: "POST",
+      headers: req.headers,
+      body: "{}",
+    }),
+  );
+  assert.equal(response.status, 400);
+  assert.match(response.headers.get("set-cookie"), /Secure/i);
+  assert.match(response.headers.get("cache-control"), /no-store/);
 });

@@ -14,7 +14,11 @@ import { motion, MotionConfig } from "framer-motion";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/space-grotesk";
 import "./style.css";
-import Scene from "./Scene";
+import "./paper.css";
+import Terrain from "./Terrain";
+import "@fontsource-variable/fraunces/wght.css";
+import "@fontsource-variable/fraunces/wght-italic.css";
+import "@fontsource/ibm-plex-mono/latin-500.css";
 import { db } from "./db";
 const Dashboard = lazy(() => import("./Dashboard"));
 export function Logo() {
@@ -118,14 +122,20 @@ function App() {
       </header>
       <main>
         <section className="hero">
-          <Scene />
-          <h1>
-            Every repo. <em>One pulse.</em>
-          </h1>
-          <p>
-            Track commits, contributors, and team activity
-            <br /> across your entire hackathon.
-          </p>
+          <motion.h1
+            initial={{ opacity: 0, y: 22 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.7 }}
+          >
+            Repository
+            <br />
+            <em>watch.</em>
+          </motion.h1>
+          <Terrain />
+          <div className="legend">
+            <span>FIG. 01 &nbsp; / &nbsp; REPOPULSE</span>
+            <span>HACKATHON MONITOR</span>
+          </div>
         </section>
         <motion.form
           initial={{ opacity: 0, y: 14 }}
@@ -134,18 +144,18 @@ function App() {
           onSubmit={submit}
         >
           <div className="eyebrow">
-            <span /> ORGANIZER ACCESS
+            <span /> PRIVATE ACCESS
           </div>
           <h1>
             {mode === "login"
-              ? "Welcome back"
+              ? "Organizer sign in"
               : mode === "reset"
                 ? "Reset password"
                 : "New password"}
           </h1>
           <p>
             {mode === "login"
-              ? "Sign in to your RepoPulse dashboard."
+              ? "Monitor projects, people and open issues."
               : mode === "reset"
                 ? "Enter your email to receive a reset link."
                 : "Enter your new password below."}

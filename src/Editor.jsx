@@ -18,9 +18,19 @@ export default function Editor({ team, close, done }) {
     try {
       const { repository_url, ...data } = fields;
       Object.assign(data, parse(repository_url));
-      if (!data.team_name) throw Error("Enter a team name.")
-      const changed=!team.id||team.github_owner!==data.github_owner||team.github_repo!==data.github_repo
-      if(changed) Object.assign(data,{leader_github:data.github_owner,leader_name:data.github_owner,member_names:[],member_usernames:[],description:null})
+      if (!data.team_name) throw Error("Enter a team name.");
+      const changed =
+        !team.id ||
+        team.github_owner !== data.github_owner ||
+        team.github_repo !== data.github_repo;
+      if (changed)
+        Object.assign(data, {
+          leader_github: data.github_owner,
+          leader_name: data.github_owner,
+          member_names: [],
+          member_usernames: [],
+          description: null,
+        });
       if (
         team.id &&
         team.repository_url !==
@@ -32,13 +42,13 @@ export default function Editor({ team, close, done }) {
         return;
       wait(true);
       const q = db.from("teams");
-      const { data:saved,error } = await (
+      const { data: saved, error } = await (
         team.id ? q.update(data).eq("id", team.id) : q.insert(data)
       )
-        .select("id,team_name")
+        .select("id,team_name,github_owner,github_repo,repository_url")
         .single();
       if (error) throw error;
-      done(saved,changed);
+      done(saved, changed);
     } catch (err) {
       warn(
         err.code === "23505"
@@ -63,12 +73,37 @@ export default function Editor({ team, close, done }) {
             <X />
           </button>
         </div>
-        <label>Team name<input name="team_name" required maxLength={100} defaultValue={team.team_name} autoFocus/></label>
-        <label>Team leader’s GitHub project URL<input name="repository_url" required type="url" placeholder="https://github.com/leader/project" defaultValue={team.repository_url}/></label>
-        <p>Use the project link, including the repository name. We’ll fetch activity and available collaborator profiles from GitHub.</p>
+        <label>
+          Team name
+          <input
+            name="team_name"
+            required
+            maxLength={100}
+            defaultValue={team.team_name}
+            autoFocus
+          />
+        </label>
+        <label>
+          Team leader’s GitHub project URL
+          <input
+            name="repository_url"
+            required
+            type="url"
+            placeholder="https://github.com/leader/project"
+            defaultValue={team.repository_url}
+          />
+        </label>
+        <p>
+          Use the project link, including the repository name. We’ll fetch
+          activity and available collaborator profiles from GitHub.
+        </p>
         {error && <p role="alert">{error}</p>}
         <button className="primary" disabled={busy}>
-          {busy?"Saving…":team.id?"Save changes":"Add & fetch repository"}
+          {busy
+            ? "Saving…"
+            : team.id
+              ? "Save changes"
+              : "Add & fetch repository"}
         </button>
       </motion.form>
     </dialog>

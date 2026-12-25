@@ -31,6 +31,14 @@ Commit history follows the default branch. Branch tips are tracked separately. G
 
 Designed for hackathon-scale repositories. Each endpoint supports up to 50 pages of 100 items per sync, including PRs returned by the issues endpoint. The GitHub fetch budget is 44 seconds. Exceeding either limit fails the sync to avoid incomplete statistics. Large caches or many teams can also reach provider payload, memory or database limits. The dashboard loads the latest cached details for all teams. For very large events, normalize the cache and paginate detail reads separately.
 
+## Netlify
+
+Push the project source, including `netlify.toml` and `netlify/functions/sync.mjs`, to GitHub. Keep `.env` local. In Netlify choose **Add new project → Import an existing project → GitHub**, select the repository and use branch `main`. Keep the base directory at the repository root. The configuration runs `npm run build`, publishes `dist` and bundles the sync function at `/api/sync`.
+
+Before deploying, add `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (the publishable key) and `GITHUB_TOKEN` in Netlify's project environment variables. The two NEXT_PUBLIC Supabase variables in .env.example are also supported as an alternative pair. Keep the GitHub token server-side and restrict deployment access to trusted code. Redeploy after changing values.
+
+Set Supabase Auth's Site URL and an allowed redirect URL to the exact HTTPS production origin. Check that opening `/api/sync` returns a 405 JSON response with “POST required”, then sign in and refresh one repository. Uploading only the built frontend omits the required function.
+
 ## Vercel
 
 Import the project root with the Vite preset, Node 24, build command `npm run build` and output `dist`. Deploy the whole project so [api/sync.js](api/sync.js) runs as a serverless function. Set the two NEXT_PUBLIC variables and optional GITHUB_TOKEN in the appropriate Vercel environment before building. Redeploy after changing them. Set the production origin in Supabase Auth for password resets. Confirm an unauthenticated POST to /api/sync returns 401, then sign in and verify a refresh and export. A static file server alone cannot handle refreshes.
@@ -39,5 +47,5 @@ Import the project root with the Vite preset, Node 24, build command `npm run bu
 
 - `npm test` runs URL, GitHub pagination, counting, error handling and PostgreSQL tests. PGlite simulates the Supabase roles and checks RLS, uniqueness, cache preservation and snapshot writes.
 - `npm run build` creates production assets.
-- With the local dev server on port 5173 and Edge installed, `node smoke.mjs` loads public GitHub data and simulates the database and organizer session inside an isolated Playwright page. It exercises dashboard navigation and the team dialog, and writes overview.png locally. It does not write to Supabase or verify a live Auth session.
+- With the local dev server on port 5173 and Edge installed, `node smoke.mjs` loads public GitHub data and simulates the database and organizer session inside an isolated Playwright page. It exercises dashboard navigation and the team dialog. It does not write to Supabase or verify a live Auth session.
 
