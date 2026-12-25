@@ -1,51 +1,149 @@
-# RepoPulse
+# 📡 RepoPulse
 
-A shared organizer workspace for one hackathon. React and Vite serve the UI, Supabase stores the roster and activity, and a Vercel Node function handles manual GitHub requests. No scheduler is required.
+**GitHub repository monitoring for hackathon organizers.**
 
-## Local setup
+RepoPulse brings every team's GitHub activity into one dashboard. Start with open issues, spot projects that need a check-in, and open the relevant commit or pull request on GitHub. Teams can keep working in their own repositories without creating a RepoPulse account.
 
-1. Use Node 24 and run `npm ci`.
-2. In a fresh Supabase project, run [supabase/schema.sql](supabase/schema.sql) once in the SQL editor. The schema expects Supabase Auth and its standard database roles.
-3. Enable email/password authentication, disable public signup, and create a confirmed organizer account in Authentication → Users. Set the Site URL and allowed recovery redirects to your app origin, including `http://127.0.0.1:5173` for development.
-4. Replace the example email below with that user's email and execute this in the SQL editor. Verify it inserted one row. Repeat for each organizer.
+[🚀 Open RepoPulse](https://repomon.netlify.app/) · [Run locally](#local-setup) · [Approve an organizer](#organizer-access) · [Deploy](#deployment)
 
-```sql
-insert into public.organizers (user_id, email)
-select id, email from auth.users
-where lower(email) = lower('organizer@example.org');
+> The hosted dashboard is for approved organizers. Everyone on the organizer list shares access to the same projects, repository data, and exports.
+
+## 🧭 Monitor a hackathon
+
+1. Sign in and select **Add repository**.
+2. Enter the **team name** and the **team leader’s GitHub project URL**, such as `https://github.com/octocat/git-consortium`. A profile link alone won't identify the project.
+3. Select **Add & fetch repository**. RepoPulse retrieves the first snapshot and opens the project.
+4. During check-ins, use **Refresh repository** for one project or **Refresh All** for the event. The dashboard shows when each project last synced.
+
+**Refreshes are manual** after the initial fetch. Changing a repository URL starts a new history and clears that team's previous snapshots and logs. Export a **Team report** first if you need to keep them.
+
+## 🔎 What you can see
+
+| View | What to look for |
+| --- | --- |
+| 📍 Overview | Recent open issues, failed refreshes, projects waiting for their first sync, and teams with no commits in the last 24 hours |
+| 🗂️ All Teams | Search by team or repository, filter by activity, and open a project to inspect its branches and analytics |
+| 🕸️ Repository Activity | Explore the interactive 3D network, compare projects, and review sync history |
+| 📝 Commit History | Filter default-branch commits by team, author, date, or text and follow a commit back to GitHub |
+| 👥 Contributors | Explore GitHub profiles, contribution counts, and recent commits across teams |
+| 🔀 Pull Requests & Issues | Review open, merged, and closed work. Issue counts exclude pull requests |
+| 📥 Reports | Download team details, repository statistics, or an individual project's activity as CSV |
+
+### Reading the activity data
+
+- **Inactive** means the latest available data shows no default-branch commit in the past 24 hours. Check the sync time and other branches before following up with a team.
+- **Collaborators** have repository access. **Contributors** are accounts GitHub associates with commits. If GitHub withholds the collaborator list, RepoPulse labels the contributors it can show. Display names depend on public profile data.
+- **Daily net commits** compare stored snapshots. A change appears on the UTC date it was observed, so a gap between refreshes can combine several days of work. At least two snapshots are needed.
+- Use activity to guide conversations with teams. Commit counts alone cannot establish who did the work or how good it is.
+
+## 🛠️ How it works
+
+```mermaid
+flowchart LR
+    A[Organizer] --> B[React dashboard]
+    B --> C[Supabase Auth]
+    B -->|Read saved activity| D[(Supabase PostgreSQL)]
+    B -->|Manual refresh| E["Serverless POST /api/sync"]
+    E -->|Verify organizer| C
+    E -->|Fetch repository data| F[GitHub REST API]
+    E -->|Save cache, snapshot and log| D
 ```
 
-5. Copy [.env.example](.env.example) to `.env.local`. Set `NEXT_PUBLIC_SUPABASE_URL` to the project URL and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` to the publishable or anon key. Only use public credentials in NEXT_PUBLIC variables. Never set a service-role key. Optionally set `GITHUB_TOKEN` as described below.
-6. Run `npm run dev -- --host 127.0.0.1`. The development middleware provides the same POST handler as production. Restart after changing environment values.
-7. Sign in, select **Add repository**, enter a repository URL such as `https://github.com/octocat/git-consortium`, and click **Add & fetch repository**. Check Repository Activity for the result. Refresh a second time to see a snapshot delta.
+| Layer | Tools |
+| --- | --- |
+| Interface | React, Vite, Tailwind CSS, Lucide |
+| Animation and charts | Three.js, GSAP, Framer Motion, Recharts |
+| Authentication and storage | Supabase Auth, PostgreSQL, Row Level Security |
+| Repository sync | GitHub REST API, Netlify Functions or Vercel Functions |
 
-The Vite app uses Supabase SSR browser cookies with automatic session refresh. Open recovery links in the browser that requested them. The sync middleware verifies the user and organizer role for each request and forwards refreshed cookies. Older VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY configurations remain supported.
+<a id="local-setup"></a>
 
-## GitHub access and scope
+## 💻 Run locally
 
-Public repositories work without a token subject to GitHub rate limits. For private access use a dedicated fine-grained token restricted to the event repositories, with read-only Metadata, Contents, Issues and Pull requests access. Complete any organization approvals. Set the token only on the server. Never include it in client code, a URL or a CSV. All allowlisted organizers share access to every tracked team and can register repositories available to the token, edit stored data and export private details. Keep unrelated repositories outside its scope. Removing a token does not erase historical data. Revoke organizer access by removing the organizer row and disabling their Auth account.
+From the repository root, use Node.js 22 or 24 and npm.
 
-**Refresh All** processes teams sequentially, one function invocation per team. The database lease prevents overlapping syncs for a repository. A successful sync atomically replaces the team's JSON cache and appends a snapshot and log. A failed GitHub request logs an error and retains the last successful data. A forced function termination or database outage may prevent logging. The lease expires after 65 seconds. Changing a repository clears that team's cached data, snapshots and logs. Deletion cascades.
+### 1. Install dependencies
 
-Commit history follows the default branch. Branch tips are tracked separately. GitHub contributor counts and attribution may lag. Closed PR totals exclude merged PRs. Snapshots record counts at refresh time. A daily delta can span several days and can be negative after a history rewrite. Activity uses a rolling 24-hour window evaluated when the view renders. Refresh manually for current activity. Adding a project or changing its URL triggers an initial fetch. GitHub collaborator access requires a token whose user has write, maintain or admin access, plus organization membership for organization repositories. A collaborator can have inherited access. If unavailable, the project shows commit contributors separately. Names depend on public profile data.
+```sh
+npm ci
+```
 
-Designed for hackathon-scale repositories. Each endpoint supports up to 50 pages of 100 items per sync, including PRs returned by the issues endpoint. The GitHub fetch budget is 44 seconds. Exceeding either limit fails the sync to avoid incomplete statistics. Large caches or many teams can also reach provider payload, memory or database limits. The dashboard loads the latest cached details for all teams. For very large events, normalize the cache and paginate detail reads separately.
+### 2. Prepare Supabase
 
-## Netlify
+For a **fresh Supabase project**, run the schema definitions in [supabase/schema.sql](supabase/schema.sql) once, ending with `grant execute on function public.finish_sync to authenticated;`. Run any account-specific SQL separately. Skip schema installation if the database is already set up.
 
-Push the project source, including `netlify.toml` and `netlify/functions/sync.mjs`, to GitHub. Keep `.env` local. In Netlify choose **Add new project → Import an existing project → GitHub**, select the repository and use branch `main`. Keep the base directory at the repository root. The configuration runs `npm run build`, publishes `dist` and bundles the sync function at `/api/sync`.
+Enable email and password authentication, disable public signup, and create a confirmed account under **Authentication → Users**. Allow `http://127.0.0.1:5173` as a local redirect URL for password recovery.
 
-Before deploying, add `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (the publishable key) and `GITHUB_TOKEN` in Netlify's project environment variables. The two NEXT_PUBLIC Supabase variables in .env.example are also supported as an alternative pair. Keep the GitHub token server-side and restrict deployment access to trusted code. Redeploy after changing values.
+<a id="organizer-access"></a>
 
-Set Supabase Auth's Site URL and an allowed redirect URL to the exact HTTPS production origin. Check that opening `/api/sync` returns a 405 JSON response with “POST required”, then sign in and refresh one repository. Uploading only the built frontend omits the required function.
+### 3. Approve an organizer
 
-## Vercel
+Creating a Supabase Auth user is the first step. To grant dashboard access, replace the example email below with the confirmed user's address and run this in the Supabase SQL Editor.
 
-Import the project root with the Vite preset, Node 24, build command `npm run build` and output `dist`. Deploy the whole project so [api/sync.js](api/sync.js) runs as a serverless function. Set the two NEXT_PUBLIC variables and optional GITHUB_TOKEN in the appropriate Vercel environment before building. Redeploy after changing them. Set the production origin in Supabase Auth for password resets. Confirm an unauthenticated POST to /api/sync returns 401, then sign in and verify a refresh and export. A static file server alone cannot handle refreshes.
+```sql
+INSERT INTO public.organizers (user_id, email)
+SELECT id, email
+FROM auth.users
+WHERE LOWER(email) = LOWER('organizer@example.org')
+ON CONFLICT (user_id) DO NOTHING;
+```
 
-## Verification
+Verify the address appears in `SELECT email FROM public.organizers;`, then sign in again. Repeat for each organizer. To revoke access, remove the corresponding organizer row and disable the Auth account if it is no longer needed.
 
-- `npm test` runs URL, GitHub pagination, counting, error handling and PostgreSQL tests. PGlite simulates the Supabase roles and checks RLS, uniqueness, cache preservation and snapshot writes.
-- `npm run build` creates production assets.
-- With the local dev server on port 5173 and Edge installed, `node smoke.mjs` loads public GitHub data and simulates the database and organizer session inside an isolated Playwright page. It exercises dashboard navigation and the team dialog. It does not write to Supabase or verify a live Auth session.
+### 4. Configure the environment
+
+Copy [.env.example](.env.example) to `.env.local` and fill in the values.
+
+```dotenv
+NEXT_PUBLIC_SUPABASE_URL=
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=
+GITHUB_TOKEN=
+```
+
+The app also accepts `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` as the Supabase pair. Use one pair consistently. The Supabase key must be a publishable or anon key.
+
+> 🔐 Keep `GITHUB_TOKEN` server-side. Never prefix it with `VITE_` or `NEXT_PUBLIC_`, commit an environment file, or put a service-role key in the browser.
+
+Public repositories can sync without a token, subject to GitHub's unauthenticated rate limits. For private repositories, use a fine-grained token restricted to event repositories with read access to Metadata, Contents, Issues, and Pull requests. Complete any required organization approvals.
+
+Listing collaborators also requires the token owner to have write, maintain, or admin access to the repository and organization membership for organization-owned projects. Organizers can register repositories accessible to the token, so keep unrelated projects outside its scope.
+
+### 5. Start the app
+
+```sh
+npm run dev -- --host 127.0.0.1
+```
+
+Open [localhost](http://127.0.0.1:5173/). Restart the development server after changing environment values.
+
+<a id="deployment"></a>
+
+## ☁️ Deployment
+
+Deploy the full repository so the hosting platform can build the frontend and serve the authenticated sync endpoint.
+
+| Platform | Setup |
+| --- | --- |
+| **Netlify** | Import the GitHub repository and select `main`. [netlify.toml](netlify.toml) configures Node 22, `npm run build`, the `dist` directory, and the [sync function](netlify/functions/sync.mjs). |
+| **Vercel** | Import the project root with the Vite preset, Node 24, `npm run build`, and output directory `dist`. The [API handler](api/sync.js) uses [vercel.json](vercel.json). |
+
+1. Set the environment variables in the hosting dashboard before building. Redeploy after changing them.
+2. Set the Supabase Auth **Site URL** and allowed redirect URL to the deployed HTTPS origin. Open password recovery links in the browser that requested them.
+3. Open `/api/sync` in a browser. A `405 POST required` response confirms the route exists. Sign in, refresh one repository, and verify the sync log and CSV export.
+
+## ⚙️ Running a larger event
+
+**Refresh All** processes repositories sequentially. Each successful sync updates the cache and saves a snapshot and log together. If GitHub fails, the previous successful data remains available. A database outage or forced timeout can prevent logging. A per-repository lock expires after 65 seconds.
+
+The [GitHub integration](lib/github.js) allows 44 seconds for GitHub requests and up to 50 pages of 100 records per list endpoint. Profile lookups and additional pages consume more requests. The dashboard loads cached details for all teams, so test with representative repository sizes before a large event.
+
+## 🧪 Verification
+
+| Command | What it checks |
+| --- | --- |
+| `npm test` | Repository parsing, GitHub pagination and identity handling, database policies, snapshot writes, session refresh, and Netlify routing |
+| `npm run build` | Production build |
+| `node smoke.mjs` | Dashboard navigation and two-field onboarding in Edge with the local server running on port 5173 |
+
+The browser test uses public GitHub data and simulates organizer access and database responses. It leaves your Supabase project unchanged.
 
