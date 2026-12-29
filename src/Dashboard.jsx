@@ -17,6 +17,7 @@ import {
   Pencil,
   Trash,
   Download,
+  FileSpreadsheet,
 } from "lucide-react";
 import { motion } from "framer-motion";
 import { Logo } from "./main";
@@ -24,6 +25,7 @@ import { db, read } from "./db";
 import { activity, date, summary, roster, csv } from "./model";
 import Scene from "./Scene";
 import Editor from "./Editor";
+import Importer from "./Importer";
 import { Stats, Analytics } from "./Analytics";
 import { Logs, Records, User, Link } from "./Records";
 import { People, Watch } from "./Watch";
@@ -61,6 +63,7 @@ export default function Dashboard({ session }) {
     [busy, wait] = useState(""),
     [message, warn] = useState(""),
     [editor, edit] = useState(null),
+    [importing, setImporting] = useState(false),
     [drawer, toggle] = useState(false),
     [search, find] = useState(""),
     [filter, select] = useState(""),
@@ -220,10 +223,16 @@ export default function Dashboard({ session }) {
     </div>
   );
   const add = (
-    <button className="primary" disabled={!!busy} onClick={() => edit({})}>
-      <Plus />
-      Add repository
-    </button>
+    <div className="row" style={{ gap: "0.5rem" }}>
+      <button className="primary" disabled={!!busy} onClick={() => edit({})}>
+        <Plus />
+        Add repository
+      </button>
+      <button disabled={!!busy} onClick={() => setImporting(true)}>
+        <FileSpreadsheet />
+        Import Excel
+      </button>
+    </div>
   );
   const overview = page === "Overview",
     all = page === "All Teams",
@@ -548,6 +557,15 @@ export default function Dashboard({ session }) {
               open(saved);
               await refresh([saved]);
             } else await reload();
+          }}
+        />
+      )}
+      {importing && (
+        <Importer
+          close={() => setImporting(false)}
+          done={async () => {
+            setImporting(false);
+            await reload();
           }}
         />
       )}
